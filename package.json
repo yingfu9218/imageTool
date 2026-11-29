@@ -17,6 +17,7 @@
     "@jsquash/oxipng": "^2.3.0",
     "@jsquash/png": "^3.1.1",
     "@jsquash/webp": "^1.5.0",
+    "@techstark/opencv-js": "^5.0.0-release.1",
     "comlink": "^4.4.2",
     "cropperjs": "^1.7.0",
     "element-plus": "^2.14.9",
