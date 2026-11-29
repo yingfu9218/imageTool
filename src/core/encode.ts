@@ -27,6 +27,38 @@ export function extOf(format: OutputFormat): string {
   }
 }
 
+export function sourceFormatOf(mime: string, name = ''): OutputFormat {
+  const lowerMime = mime.toLowerCase()
+  if (lowerMime === 'image/jpeg' || lowerMime === 'image/jpg') {
+    return 'jpeg'
+  }
+  if (lowerMime === 'image/png') {
+    return 'png'
+  }
+  if (lowerMime === 'image/webp') {
+    return 'webp'
+  }
+  if (lowerMime === 'image/avif') {
+    return 'avif'
+  }
+
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  if (ext === 'jpg' || ext === 'jpeg') {
+    return 'jpeg'
+  }
+  if (ext === 'png') {
+    return 'png'
+  }
+  if (ext === 'webp') {
+    return 'webp'
+  }
+  if (ext === 'avif') {
+    return 'avif'
+  }
+
+  return 'png'
+}
+
 function clampQuality01(quality: number | undefined): number {
   if (quality === undefined || !Number.isFinite(quality)) {
     return 0.85
