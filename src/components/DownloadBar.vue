@@ -18,6 +18,10 @@ const props = withDefaults(
     defaultFormat?: OutputFormat
     showQuality?: boolean
     background?: string
+    /** Optional lazy full-res canvas producer used at export time instead of `canvas` */
+    renderCanvas?: () => HTMLCanvasElement | Promise<HTMLCanvasElement> | null
+    /** Bump when export parameters change so cached encoded size clears */
+    revision?: number | string
   }>(),
   {
     defaultFormat: 'png',
@@ -66,7 +70,7 @@ watch(format, (nextFormat) => {
   emit('format-change', nextFormat)
 })
 
-watch([() => props.canvas, quality, () => props.background], () => {
+watch([() => props.canvas, quality, () => props.background, () => props.revision], () => {
   encodedSize.value = null
 })
 
@@ -75,10 +79,11 @@ function handleQualityChange(val: number | number[]): void {
 }
 
 async function encodeCurrent(): Promise<Blob> {
-  if (!props.canvas) {
+  const target = props.renderCanvas ? await props.renderCanvas() : props.canvas
+  if (!target) {
     throw new Error('请先上传图片')
   }
-  const blob = await encodeCanvas(props.canvas, {
+  const blob = await encodeCanvas(target, {
     format: format.value,
     quality: format.value === 'png' ? undefined : quality.value / 100,
     background: props.background,
