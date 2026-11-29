@@ -5,21 +5,21 @@ import { onUnmounted, ref, shallowRef, watch } from 'vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
-import { getImageInfo, loadImage } from '@/core/load'
 import { fitSize, resize } from '@/core/transform'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 const MAX_SIDE = 16384
 
 const tool = getToolByPath('/resize')
+const isMobile = useIsMobile()
 
-const sourceCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const { canvas: sourceCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 const resultCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 const defaultFormat = ref<OutputFormat>('png')
 
 const mode = ref<'pixel' | 'percent'>('pixel')
@@ -154,35 +154,25 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
   clearDebounce()
-  try {
-    const canvas = await loadImage(file)
-    const info = getImageInfo(file, canvas)
-    sourceCanvas.value = canvas
-    fileInfo.value = info
-    defaultFormat.value = sourceFormatOf(info.type, info.name)
-    mode.value = 'pixel'
-    keepRatio.value = true
-    percent.value = 100
-    pixelated.value = false
-    const clamped = clampDimensions(info.width, info.height, true)
-    targetWidth.value = clamped.width
-    targetHeight.value = clamped.height
-    renderResult()
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    loading.value = false
-  }
+  const loaded = await load(file)
+  if (!loaded) return
+  const { info } = loaded
+  defaultFormat.value = sourceFormatOf(info.type, info.name)
+  mode.value = 'pixel'
+  keepRatio.value = true
+  percent.value = 100
+  pixelated.value = false
+  const clamped = clampDimensions(info.width, info.height, true)
+  targetWidth.value = clamped.width
+  targetHeight.value = clamped.height
+  renderResult()
 }
 
 function handleReset(): void {
   clearDebounce()
-  sourceCanvas.value = null
+  reset()
   resultCanvas.value = null
-  fileInfo.value = null
 }
 
 watch([targetWidth, targetHeight, pixelated], () => {
@@ -192,6 +182,7 @@ watch([targetWidth, targetHeight, pixelated], () => {
 
 onUnmounted(() => {
   clearDebounce()
+  resultCanvas.value = null
 })
 </script>
 
@@ -216,14 +207,14 @@ onUnmounted(() => {
 
     <template v-if="sourceCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="4" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 4" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
           <el-descriptions-item label="原始大小">
             {{ formatBytes(fileInfo.size) }}
           </el-descriptions-item>
-          <el-descriptions-item label="尺寸变化" :span="2">
+          <el-descriptions-item label="尺寸变化" :span="isMobile ? 1 : 2">
             <span class="size-change">
               原 {{ fileInfo.width }}×{{ fileInfo.height }} → 新 {{ targetWidth }}×{{ targetHeight }}
             </span>
@@ -260,7 +251,8 @@ onUnmounted(() => {
                 :plain="!keepRatio"
                 :icon="Link"
                 circle
-                aria-label="锁定宽高比"
+                :title="keepRatio ? '解除宽高比锁定' : '锁定宽高比'"
+                :aria-label="keepRatio ? '解除宽高比锁定' : '锁定宽高比'"
                 @click="toggleKeepRatio"
               />
             </el-tooltip>
@@ -406,5 +398,16 @@ onUnmounted(() => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+@media (max-width: 768px) {
+  .percent-slider {
+    min-width: 140px;
+    max-width: 100%;
+  }
+
+  .dim-input {
+    flex-wrap: wrap;
+  }
 }
 </style>

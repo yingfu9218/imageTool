@@ -1,24 +1,25 @@
 <script setup lang="ts">
 import { Back, Check, Delete, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { ref, shallowRef } from 'vue'
+import { onUnmounted, ref, shallowRef } from 'vue'
 import CanvasBrush from '@/components/CanvasBrush.vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
-import { getImageInfo, loadImage } from '@/core/load'
 import { blurRegion, pixelate } from '@/core/mosaic'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 const MAX_EDIT_HISTORY = 10
 
 const tool = getToolByPath('/mosaic')
+const isMobile = useIsMobile()
 
+const { info: fileInfo, loading, load, reset } = useImageLoader()
 const workingCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 const defaultFormat = ref<OutputFormat>('png')
 
 const brushRef = ref<InstanceType<typeof CanvasBrush> | null>(null)
@@ -94,34 +95,31 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
-  try {
-    const canvas = await loadImage(file)
-    const info = getImageInfo(file, canvas)
-    workingCanvas.value = canvas
-    fileInfo.value = info
-    defaultFormat.value = sourceFormatOf(info.type, info.name)
-    editHistory.value = []
-    brushMode.value = 'brush'
-    eraseMode.value = false
-    brushSize.value = Math.min(200, Math.max(12, Math.round(Math.min(info.width, info.height) * 0.05)))
-    hasMask.value = false
-    canUndoStroke.value = false
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    loading.value = false
-  }
+  const loaded = await load(file)
+  if (!loaded) return
+  const { canvas, info } = loaded
+  workingCanvas.value = canvas
+  defaultFormat.value = sourceFormatOf(info.type, info.name)
+  editHistory.value = []
+  brushMode.value = 'brush'
+  eraseMode.value = false
+  brushSize.value = Math.min(200, Math.max(12, Math.round(Math.min(info.width, info.height) * 0.05)))
+  hasMask.value = false
+  canUndoStroke.value = false
 }
 
 function handleRechoose(): void {
+  reset()
   workingCanvas.value = null
-  fileInfo.value = null
   editHistory.value = []
   hasMask.value = false
   canUndoStroke.value = false
 }
+
+onUnmounted(() => {
+  workingCanvas.value = null
+  editHistory.value = []
+})
 </script>
 
 <template>
@@ -145,7 +143,7 @@ function handleRechoose(): void {
 
     <template v-if="workingCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="3" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 3" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -331,7 +329,29 @@ function handleRechoose(): void {
 .apply-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
   margin-left: auto;
+}
+
+@media (max-width: 768px) {
+  .slider-inline {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .brush-slider,
+  .effect-slider {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .tool-actions,
+  .apply-actions {
+    margin-left: 0;
+    flex-wrap: wrap;
+    width: 100%;
+  }
 }
 </style>

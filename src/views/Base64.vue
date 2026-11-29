@@ -4,6 +4,8 @@ import { ElMessage } from 'element-plus'
 import { computed, nextTick, onUnmounted, ref, shallowRef } from 'vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import {
   type Base64Style,
   blobToDataUrl,
@@ -12,21 +14,24 @@ import {
   formatBase64,
 } from '@/core/base64'
 import { downloadBlob, formatBytes } from '@/core/download'
-import { getImageInfo, loadImage } from '@/core/load'
-import type { ImageInfo } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 const LARGE_FILE_THRESHOLD = 2 * 1024 * 1024
 
 const tool = getToolByPath('/base64')
+const isMobile = useIsMobile()
 
 const activeTab = ref<'encode' | 'decode'>('encode')
 
 // Tab 1: Image -> Base64
-const encodeCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const encodeInfo = ref<ImageInfo | null>(null)
+const {
+  canvas: encodeCanvas,
+  info: encodeInfo,
+  loading: encodeLoading,
+  load: loadEncodeImage,
+  reset: resetEncodeImage,
+} = useImageLoader()
 const encodeDataUrl = ref('')
-const encodeLoading = ref(false)
 const outputStyle = ref<Base64Style>('dataurl')
 
 const formattedOutput = computed(() =>
@@ -45,28 +50,25 @@ async function handleEncodeFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  encodeLoading.value = true
-  try {
-    const [canvas, dataUrl] = await Promise.all([loadImage(file), blobToDataUrl(file)])
-    const info = getImageInfo(file, canvas)
-    encodeCanvas.value = canvas
-    encodeInfo.value = info
-    encodeDataUrl.value = dataUrl
+  const [loaded, dataUrl] = await Promise.all([
+    loadEncodeImage(file),
+    blobToDataUrl(file).catch(() => ''),
+  ])
+  if (!loaded || isUnmounted) return
+  if (!dataUrl) {
+    ElMessage.error('读取图片为 Base64 失败')
+    resetEncodeImage()
+    return
+  }
+  encodeDataUrl.value = dataUrl
 
-    if (file.size > LARGE_FILE_THRESHOLD) {
-      ElMessage.warning('图片超过 2 MB，Base64 编码后体积会增加约 33%，不建议直接内嵌使用')
-    }
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '图片转换 Base64 失败'
-    ElMessage.error(msg)
-  } finally {
-    encodeLoading.value = false
+  if (file.size > LARGE_FILE_THRESHOLD) {
+    ElMessage.warning('图片超过 2 MB，Base64 编码后体积会增加约 33%，不建议直接内嵌使用')
   }
 }
 
 function handleResetEncode(): void {
-  encodeCanvas.value = null
-  encodeInfo.value = null
+  resetEncodeImage()
   encodeDataUrl.value = ''
 }
 
@@ -179,6 +181,7 @@ function handleDownloadDecoded(): void {
 onUnmounted(() => {
   isUnmounted = true
   revokeDecodedUrl()
+  decodedBlob.value = null
 })
 </script>
 
@@ -221,7 +224,7 @@ onUnmounted(() => {
             />
 
             <el-card shadow="never">
-              <el-descriptions :column="4" size="small" border>
+              <el-descriptions :column="isMobile ? 1 : 4" size="small" border>
                 <el-descriptions-item label="文件名">
                   <span class="file-name">{{ encodeInfo.name }}</span>
                 </el-descriptions-item>
@@ -301,7 +304,7 @@ onUnmounted(() => {
           <template v-if="decodedBlob && decodedUrl">
             <el-card shadow="never">
               <div class="decoded-header">
-                <el-descriptions :column="3" size="small" border class="decoded-desc">
+                <el-descriptions :column="isMobile ? 1 : 3" size="small" border class="decoded-desc">
                   <el-descriptions-item label="识别 MIME">
                     {{ decodedBlob.type }}
                   </el-descriptions-item>
@@ -392,5 +395,17 @@ onUnmounted(() => {
 .decoded-desc {
   flex: 1;
   min-width: 280px;
+}
+
+@media (max-width: 768px) {
+  .decoded-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .decoded-desc {
+    min-width: 0;
+    width: 100%;
+  }
 }
 </style>

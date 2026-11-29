@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { CopyDocument, Download } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import {
   copyImageToClipboard,
   downloadBlob,
   formatBytes,
   replaceExt,
 } from '@/core/download'
-import { encodeCanvas, extOf } from '@/core/encode'
+import { encodeCanvas, extOf, isFormatSupported } from '@/core/encode'
 import type { OutputFormat } from '@/core/types'
 
 const props = withDefaults(
@@ -46,6 +46,15 @@ const formatOptions: { label: string; value: OutputFormat }[] = [
   { label: 'AVIF', value: 'avif' },
 ]
 
+const supportedFormats = reactive<Record<OutputFormat, boolean>>({
+  jpeg: true,
+  png: true,
+  webp: true,
+  avif: true,
+})
+
+let isUnmounted = false
+
 const format = ref<OutputFormat>(props.defaultFormat)
 const quality = ref(85)
 const downloading = ref(false)
@@ -57,6 +66,33 @@ const showQualitySlider = computed(() => props.showQuality && format.value !== '
 const formattedSize = computed(() =>
   encodedSize.value === null ? '' : formatBytes(encodedSize.value),
 )
+
+function optionLabel(item: { label: string; value: OutputFormat }): string {
+  return supportedFormats[item.value] ? item.label : `${item.label}（当前浏览器不支持）`
+}
+
+onMounted(() => {
+  void Promise.all(
+    formatOptions.map(async (item) => {
+      const supported = await isFormatSupported(item.value)
+      if (!isUnmounted) {
+        supportedFormats[item.value] = supported
+      }
+    }),
+  ).then(() => {
+    if (isUnmounted) return
+    if (!supportedFormats[format.value]) {
+      const fallback = formatOptions.find((item) => supportedFormats[item.value])
+      if (fallback) {
+        format.value = fallback.value
+      }
+    }
+  })
+})
+
+onUnmounted(() => {
+  isUnmounted = true
+})
 
 watch(
   () => props.defaultFormat,
@@ -135,8 +171,9 @@ async function handleCopy(): Promise<void> {
             <el-option
               v-for="item in formatOptions"
               :key="item.value"
-              :label="item.label"
+              :label="optionLabel(item)"
               :value="item.value"
+              :disabled="!supportedFormats[item.value]"
             />
           </el-select>
         </div>
@@ -235,5 +272,52 @@ async function handleCopy(): Promise<void> {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+
+@media (max-width: 768px) {
+  .download-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .bar-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .control-item {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .format-select {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .quality-item {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .quality-slider {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .bar-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .bar-actions :deep(.el-button) {
+    width: 100%;
+    margin-left: 0;
+  }
 }
 </style>

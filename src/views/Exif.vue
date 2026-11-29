@@ -3,6 +3,7 @@ import { Delete, Link, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { stripExtension } from '@/core/batch'
 import { downloadBlob, formatBytes } from '@/core/download'
 import { encodeCanvas, extOf } from '@/core/encode'
@@ -17,6 +18,7 @@ interface RawExifRow {
 }
 
 const tool = getToolByPath('/exif')
+const isMobile = useIsMobile()
 
 const currentFile = shallowRef<File | null>(null)
 const exifSummary = ref<ExifSummary | null>(null)
@@ -134,6 +136,8 @@ function handleRechoose(): void {
 
 onUnmounted(() => {
   isUnmounted = true
+  currentFile.value = null
+  exifSummary.value = null
 })
 </script>
 
@@ -194,7 +198,7 @@ onUnmounted(() => {
 
       <template v-else>
         <el-card shadow="never">
-          <el-descriptions title="基本信息" :column="2" border size="small">
+          <el-descriptions title="基本信息" :column="isMobile ? 1 : 2" border size="small">
             <el-descriptions-item label="相机制造商">
               {{ exifSummary.basic.make ?? '—' }}
             </el-descriptions-item>
@@ -211,7 +215,7 @@ onUnmounted(() => {
         </el-card>
 
         <el-card shadow="never">
-          <el-descriptions title="拍摄参数" :column="3" border size="small">
+          <el-descriptions title="拍摄参数" :column="isMobile ? 1 : 3" border size="small">
             <el-descriptions-item label="曝光时间">
               {{ exifSummary.shooting.exposureTime ?? '—' }}
             </el-descriptions-item>
@@ -242,7 +246,7 @@ onUnmounted(() => {
         </el-card>
 
         <el-card shadow="never">
-          <el-descriptions title="图像" :column="2" border size="small">
+          <el-descriptions title="图像" :column="isMobile ? 1 : 2" border size="small">
             <el-descriptions-item label="宽度">
               {{ exifSummary.image.width ? `${exifSummary.image.width} px` : '—' }}
             </el-descriptions-item>
@@ -259,7 +263,7 @@ onUnmounted(() => {
         </el-card>
 
         <el-card v-if="exifSummary.gps" shadow="never">
-          <el-descriptions title="GPS 位置信息" :column="3" border size="small">
+          <el-descriptions title="GPS 位置信息" :column="isMobile ? 1 : 3" border size="small">
             <el-descriptions-item label="纬度">
               <span class="mono-num">{{ exifSummary.gps.latitudeText }}</span>
             </el-descriptions-item>
@@ -297,7 +301,12 @@ onUnmounted(() => {
           <el-collapse v-model="rawCollapse" class="raw-collapse">
             <el-collapse-item :title="`全部字段（${rawRows.length} 项）`" name="all">
               <el-table :data="rawRows" size="small" border max-height="420">
-                <el-table-column prop="key" label="字段名" width="240" show-overflow-tooltip />
+                <el-table-column
+                  prop="key"
+                  label="字段名"
+                  :width="isMobile ? 130 : 240"
+                  show-overflow-tooltip
+                />
                 <el-table-column prop="value" label="字段值">
                   <template #default="{ row }">
                     <span class="raw-val">{{ row.value }}</span>

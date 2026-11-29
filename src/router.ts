@@ -216,4 +216,24 @@ const router = createRouter({
   routes,
 })
 
+// 重新部署后旧页面请求的懒加载 chunk 可能已不存在：自动刷新一次以获取新版本
+const CHUNK_RELOAD_KEY = 'chunk-reload-at'
+router.onError((error: unknown, to) => {
+  const message = error instanceof Error ? error.message : String(error)
+  if (!/dynamically imported module|Importing a module script failed|error loading dynamically/i.test(message)) {
+    return
+  }
+  let last = 0
+  try {
+    last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) ?? 0)
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(Date.now()))
+  } catch {
+    // sessionStorage 不可用时也只尝试刷新
+  }
+  if (Date.now() - last > 10_000) {
+    window.location.hash = to.fullPath
+    window.location.reload()
+  }
+})
+
 export default router

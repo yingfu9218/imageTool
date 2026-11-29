@@ -7,11 +7,12 @@ import { computed, onUnmounted, ref, shallowRef } from 'vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
-import { getImageInfo, loadImage } from '@/core/load'
 import { crop } from '@/core/transform'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 interface AspectPreset {
@@ -32,11 +33,10 @@ const aspectPresets: AspectPreset[] = [
 ]
 
 const tool = getToolByPath('/crop')
+const isMobile = useIsMobile()
 
-const sourceCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const { canvas: sourceCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 const croppedCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 const sourceUrl = ref('')
 const cropImgRef = ref<HTMLImageElement | null>(null)
 
@@ -154,20 +154,20 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
   destroyCropper()
   revokeSourceUrl()
   croppedCanvas.value = null
+
+  const loaded = await load(file)
+  if (!loaded || isUnmounted) return
+
   try {
-    const canvas = await loadImage(file)
-    const info = getImageInfo(file, canvas)
+    const { canvas, info } = loaded
     const needsCanvasUrl =
       /^image\/(hei[cf]|tiff?)/i.test(info.type) || /\.(hei[cf]|tiff?)$/i.test(file.name)
     const urlBlob = needsCanvasUrl ? await canvasToPngBlob(canvas) : file
     if (isUnmounted) return
 
-    sourceCanvas.value = canvas
-    fileInfo.value = info
     baseDefaultFormat.value = sourceFormatOf(info.type, info.name)
     activePreset.value = 'free'
     isCircle.value = false
@@ -175,23 +175,21 @@ async function handleFiles(files: File[]): Promise<void> {
   } catch (err) {
     const msg = err instanceof Error ? err.message : '图片加载失败'
     ElMessage.error(msg)
-  } finally {
-    loading.value = false
   }
 }
 
 function handleRechoose(): void {
   destroyCropper()
   revokeSourceUrl()
-  sourceCanvas.value = null
+  reset()
   croppedCanvas.value = null
-  fileInfo.value = null
 }
 
 onUnmounted(() => {
   isUnmounted = true
   destroyCropper()
   revokeSourceUrl()
+  croppedCanvas.value = null
 })
 </script>
 
@@ -216,7 +214,7 @@ onUnmounted(() => {
 
     <template v-if="sourceCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="4" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 4" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -399,10 +397,16 @@ onUnmounted(() => {
 }
 
 .cropper-stage {
+  width: 100%;
+  max-width: 100%;
   height: 460px;
   border-radius: 10px;
   border: 1px solid var(--el-border-color-light);
   overflow: hidden;
+}
+
+.cropper-stage :deep(.cropper-container) {
+  max-width: 100%;
 }
 
 .cropper-source-img {
@@ -420,5 +424,11 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 600;
   color: var(--el-text-color-primary);
+}
+
+@media (max-width: 768px) {
+  .cropper-stage {
+    height: min(360px, 58vh);
+  }
 }
 </style>

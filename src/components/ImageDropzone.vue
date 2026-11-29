@@ -126,6 +126,7 @@ onUnmounted(() => {
     :class="{ 'is-dragging': isDragging }"
     role="button"
     tabindex="0"
+    aria-label="上传图片，支持拖拽、粘贴或点击选择"
     @click="openFileDialog"
     @keydown.enter.prevent="openFileDialog"
     @keydown.space.prevent="openFileDialog"

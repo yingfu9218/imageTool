@@ -4,11 +4,14 @@ import { ElMessage, type UploadFile } from 'element-plus'
 import { computed, nextTick, onUnmounted, ref, shallowRef, watch } from 'vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
-import { getImageInfo, loadImage } from '@/core/load'
+import { loadImage } from '@/core/load'
+import { makeThumbnail } from '@/core/thumbnail'
 import { fitSize, resize } from '@/core/transform'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import {
   applyWatermark,
   type ImageWatermark,
@@ -22,6 +25,7 @@ import { getToolByPath } from '@/router'
 const PREVIEW_MAX_SIDE = 1600
 
 const tool = getToolByPath('/watermark')
+const isMobile = useIsMobile()
 
 const fontOptions = [
   { label: '系统默认', value: 'sans-serif' },
@@ -43,11 +47,9 @@ const positionCells: { value: WatermarkPosition; label: string }[] = [
   { value: 'br', label: '右下' },
 ]
 
-const sourceCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const { canvas: sourceCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 const previewBaseCanvas = shallowRef<HTMLCanvasElement | null>(null)
 const previewCanvasRef = ref<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 const defaultFormat = ref<OutputFormat>('png')
 
 // Watermark tab & text options
@@ -251,16 +253,7 @@ async function handleLogoChange(uploadFile: UploadFile): Promise<void> {
     const canvas = await loadImage(raw)
     logoCanvas.value = canvas
     logoName.value = raw.name
-    const thumbSize = fitSize(canvas.width, canvas.height, {
-      width: 96,
-      height: 96,
-      keepRatio: true,
-    })
-    const thumb =
-      canvas.width > 96 || canvas.height > 96
-        ? resize(canvas, thumbSize.width, thumbSize.height)
-        : canvas
-    logoPreviewDataUrl.value = thumb.toDataURL('image/png')
+    logoPreviewDataUrl.value = await makeThumbnail(canvas, 96)
     schedulePreviewRender()
   } catch (err) {
     const msg = err instanceof Error ? err.message : '水印图片加载失败'
@@ -279,44 +272,35 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
-  try {
-    const canvas = await loadImage(file)
-    const info = getImageInfo(file, canvas)
-    const needsDownscale =
-      canvas.width > PREVIEW_MAX_SIDE || canvas.height > PREVIEW_MAX_SIDE
-    const previewBase = needsDownscale
-      ? (() => {
-          const fitted = fitSize(canvas.width, canvas.height, {
-            width: PREVIEW_MAX_SIDE,
-            height: PREVIEW_MAX_SIDE,
-            keepRatio: true,
-          })
-          return resize(canvas, fitted.width, fitted.height)
-        })()
-      : canvas
+  const loaded = await load(file)
+  if (!loaded) return
+  const { canvas, info } = loaded
+  const needsDownscale =
+    canvas.width > PREVIEW_MAX_SIDE || canvas.height > PREVIEW_MAX_SIDE
+  const previewBase = needsDownscale
+    ? (() => {
+        const fitted = fitSize(canvas.width, canvas.height, {
+          width: PREVIEW_MAX_SIDE,
+          height: PREVIEW_MAX_SIDE,
+          keepRatio: true,
+        })
+        return resize(canvas, fitted.width, fitted.height)
+      })()
+    : canvas
 
-    sourceCanvas.value = canvas
-    previewBaseCanvas.value = previewBase
-    fileInfo.value = info
-    defaultFormat.value = sourceFormatOf(info.type, info.name)
+  previewBaseCanvas.value = previewBase
+  defaultFormat.value = sourceFormatOf(info.type, info.name)
 
-    fontSize.value = Math.max(12, Math.round(info.width * 0.04))
-    margin.value = Math.max(8, Math.round(Math.min(info.width, info.height) * 0.03))
-    const defaultGap = Math.max(40, Math.round(info.width * 0.08))
-    gapX.value = defaultGap
-    gapY.value = defaultGap
-    freeX.value = 0.5
-    freeY.value = 0.5
+  fontSize.value = Math.max(12, Math.round(info.width * 0.04))
+  margin.value = Math.max(8, Math.round(Math.min(info.width, info.height) * 0.03))
+  const defaultGap = Math.max(40, Math.round(info.width * 0.08))
+  gapX.value = defaultGap
+  gapY.value = defaultGap
+  freeX.value = 0.5
+  freeY.value = 0.5
 
-    await nextTick()
-    renderPreviewNow()
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    loading.value = false
-  }
+  await nextTick()
+  renderPreviewNow()
 }
 
 function handleRechoose(): void {
@@ -324,9 +308,8 @@ function handleRechoose(): void {
     window.cancelAnimationFrame(rafId)
     rafId = null
   }
-  sourceCanvas.value = null
+  reset()
   previewBaseCanvas.value = null
-  fileInfo.value = null
 }
 
 watch(
@@ -364,6 +347,8 @@ onUnmounted(() => {
     window.cancelAnimationFrame(rafId)
     rafId = null
   }
+  previewBaseCanvas.value = null
+  logoCanvas.value = null
 })
 </script>
 
@@ -388,7 +373,7 @@ onUnmounted(() => {
 
     <template v-if="sourceCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="3" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 3" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -627,9 +612,13 @@ onUnmounted(() => {
   align-items: start;
 }
 
+.workspace-grid > * {
+  min-width: 0;
+}
+
 @media (max-width: 900px) {
   .workspace-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -659,6 +648,7 @@ onUnmounted(() => {
 .slider-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 

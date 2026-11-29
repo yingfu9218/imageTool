@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { Aim, CopyDocument, Delete, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref } from 'vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import {
   formatColor,
   hexToRgb,
@@ -13,9 +15,7 @@ import {
   type RgbColor,
 } from '@/core/color'
 import { formatBytes } from '@/core/download'
-import { getImageInfo, loadImage } from '@/core/load'
 import { fitSize, resize } from '@/core/transform'
-import type { ImageInfo } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 interface EyeDropperResult {
@@ -45,12 +45,11 @@ const DOMINANT_MAX_SIDE = 200
 const DOMINANT_COUNT = 6
 
 const tool = getToolByPath('/color-picker')
+const isMobile = useIsMobile()
 
 const hasEyeDropper = typeof window !== 'undefined' && 'EyeDropper' in window
 
-const sourceCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
+const { canvas: sourceCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 
 const stageRef = ref<HTMLElement | null>(null)
 const displayCanvasRef = ref<HTMLCanvasElement | null>(null)
@@ -297,7 +296,7 @@ function renderDisplayCanvas(): void {
     (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0)
   const padY =
     (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
-  const availW = Math.max(160, stage.clientWidth - padX)
+  const availW = Math.max(1, stage.clientWidth - padX)
   const maxStageH = Math.max(240, Math.floor(window.innerHeight * 0.65) - padY)
 
   const scale = Math.min(availW / src.width, maxStageH / src.height, 1)
@@ -349,17 +348,16 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
+  const loaded = await load(file)
+  if (!loaded || isUnmounted) return
+
   try {
-    const canvas = await loadImage(file)
-    if (isUnmounted) return
+    const { canvas } = loaded
     const ctx = canvas.getContext('2d')
     if (!ctx) {
       throw new Error('无法读取图片像素数据')
     }
     sourceImageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
-    sourceCanvas.value = canvas
-    fileInfo.value = getImageInfo(file, canvas)
     hoverVisible.value = false
     extractDominantColors(canvas)
 
@@ -370,10 +368,7 @@ async function handleFiles(files: File[]): Promise<void> {
     if (isUnmounted) return
     const msg = err instanceof Error ? err.message : '图片加载失败'
     ElMessage.error(msg)
-  } finally {
-    if (!isUnmounted) {
-      loading.value = false
-    }
+    reset()
   }
 }
 
@@ -399,9 +394,8 @@ function handleClearHistory(): void {
 
 function handleRechoose(): void {
   disconnectStageObserver()
-  sourceCanvas.value = null
+  reset()
   sourceImageData = null
-  fileInfo.value = null
   dominantColors.value = []
   hoverVisible.value = false
 }
@@ -431,6 +425,7 @@ onUnmounted(() => {
   isUnmounted = true
   disconnectStageObserver()
   window.removeEventListener('resize', renderDisplayCanvas)
+  sourceImageData = null
 })
 </script>
 
@@ -460,7 +455,7 @@ onUnmounted(() => {
 
     <template v-if="sourceCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="3" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 3" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -868,5 +863,16 @@ onUnmounted(() => {
 .code-chip:hover {
   border-color: var(--el-color-primary);
   color: var(--el-color-primary);
+}
+
+@media (max-width: 768px) {
+  .live-tip {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .canvas-stage {
+    padding: 8px;
+  }
 }
 </style>

@@ -24,7 +24,8 @@ import { downloadBlob, formatBytes } from '@/core/download'
 import { encodeCanvas, extOf, sourceFormatOf } from '@/core/encode'
 import { PRESETS } from '@/core/filters'
 import { getImageInfo, loadImage } from '@/core/load'
-import { fitSize, resize } from '@/core/transform'
+import { makeThumbnail } from '@/core/thumbnail'
+import { fitSize } from '@/core/transform'
 import type { OutputFormat } from '@/core/types'
 import type { WatermarkPosition } from '@/core/watermark'
 import { getToolByPath } from '@/router'
@@ -175,21 +176,6 @@ function releaseCanvas(canvas: HTMLCanvasElement): void {
   canvas.height = 0
 }
 
-function makeThumbnailDataUrl(src: HTMLCanvasElement): string {
-  const fitted = fitSize(src.width, src.height, {
-    width: THUMB_MAX_SIDE,
-    height: THUMB_MAX_SIDE,
-    keepRatio: true,
-  })
-  const needsScale = src.width > THUMB_MAX_SIDE || src.height > THUMB_MAX_SIDE
-  const thumbCanvas = needsScale ? resize(src, fitted.width, fitted.height) : src
-  const dataUrl = thumbCanvas.toDataURL('image/png')
-  if (needsScale) {
-    releaseCanvas(thumbCanvas)
-  }
-  return dataUrl
-}
-
 async function generateThumbnailsFor(newItems: BatchFileItem[]): Promise<void> {
   for (const item of newItems) {
     if (isUnmounted) return
@@ -203,7 +189,7 @@ async function generateThumbnailsFor(newItems: BatchFileItem[]): Promise<void> {
       const info = getImageInfo(item.file, decoded)
       item.width = info.width
       item.height = info.height
-      item.thumbDataUrl = makeThumbnailDataUrl(decoded)
+      item.thumbDataUrl = await makeThumbnail(decoded, THUMB_MAX_SIDE)
       releaseCanvas(decoded)
     } catch {
       // Keep placeholder thumbnail; error will surface during processing if unreadable
@@ -335,7 +321,7 @@ async function handleStartProcess(): Promise<void> {
           item.width = info.width
           item.height = info.height
           if (!item.thumbDataUrl) {
-            item.thumbDataUrl = makeThumbnailDataUrl(decoded)
+            item.thumbDataUrl = await makeThumbnail(decoded, THUMB_MAX_SIDE)
           }
         }
 
@@ -444,6 +430,7 @@ async function handleDownloadAll(): Promise<void> {
 onUnmounted(() => {
   isUnmounted = true
   activeRunId++
+  items.value = []
 })
 </script>
 
@@ -1193,5 +1180,32 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   gap: 6px;
+}
+
+@media (max-width: 768px) {
+  .control-item {
+    flex-wrap: wrap;
+  }
+
+  .watermark-text-input,
+  .template-input {
+    width: 100%;
+  }
+
+  .slider-inline {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .inline-slider {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .position-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 1;
+  }
 }
 </style>

@@ -36,11 +36,32 @@ a {
 }
 
 .tool-page {
+  width: 100%;
+  min-width: 0;
   max-width: 1120px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+.tool-page > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 768px) {
+  .tool-page {
+    gap: 14px;
+  }
+
+  .tool-page-title {
+    font-size: 19px;
+  }
+
+  .tool-page .el-card__body {
+    padding: 14px;
+  }
 }
 
 .tool-page-header {

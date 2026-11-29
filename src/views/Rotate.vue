@@ -1,22 +1,21 @@
 <script setup lang="ts">
 import { RefreshLeft, RefreshRight, Sort, Switch } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref } from 'vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
-import { getImageInfo, loadImage } from '@/core/load'
 import { flip, rotate } from '@/core/transform'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 const tool = getToolByPath('/rotate')
+const isMobile = useIsMobile()
 
-const sourceCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
+const { canvas: sourceCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 const defaultFormat = ref<OutputFormat>('png')
 const jpegBg = ref<string | null>('#ffffff')
 
@@ -75,25 +74,14 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
-  try {
-    const canvas = await loadImage(file)
-    const info = getImageInfo(file, canvas)
-    sourceCanvas.value = canvas
-    fileInfo.value = info
-    defaultFormat.value = sourceFormatOf(info.type, info.name)
-    resetTransform()
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    loading.value = false
-  }
+  const loaded = await load(file)
+  if (!loaded) return
+  defaultFormat.value = sourceFormatOf(loaded.info.type, loaded.info.name)
+  resetTransform()
 }
 
 function handleRechoose(): void {
-  sourceCanvas.value = null
-  fileInfo.value = null
+  reset()
   resetTransform()
 }
 </script>
@@ -119,7 +107,7 @@ function handleRechoose(): void {
 
     <template v-if="sourceCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="4" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 4" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -275,5 +263,12 @@ function handleRechoose(): void {
   font-size: 14px;
   color: var(--el-text-color-regular);
   white-space: nowrap;
+}
+
+@media (max-width: 768px) {
+  .angle-slider {
+    min-width: 140px;
+    max-width: 100%;
+  }
 }
 </style>

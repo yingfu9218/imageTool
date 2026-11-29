@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { RefreshLeft, View } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
 import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
 import {
@@ -13,9 +14,8 @@ import {
   toCssFilter,
   type Adjustments,
 } from '@/core/filters'
-import { getImageInfo, loadImage } from '@/core/load'
 import { fitSize, resize } from '@/core/transform'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 const PREVIEW_MAX_SIDE = 1600
@@ -49,14 +49,13 @@ const sliderDefs: SliderDef[] = [
 ]
 
 const tool = getToolByPath('/filters')
+const isMobile = useIsMobile()
 
-const sourceCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const { canvas: sourceCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 const previewBaseCanvas = shallowRef<HTMLCanvasElement | null>(null)
 const previewCanvasRef = ref<HTMLCanvasElement | null>(null)
 const originalCanvasRef = ref<HTMLCanvasElement | null>(null)
 
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 const defaultFormat = ref<OutputFormat>('png')
 
 const adj = reactive<Adjustments>({ ...DEFAULT_ADJUSTMENTS })
@@ -186,50 +185,40 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
   clearDebounce()
-  try {
-    const canvas = await loadImage(file)
-    const info = getImageInfo(file, canvas)
-    const needsDownscale =
-      canvas.width > PREVIEW_MAX_SIDE || canvas.height > PREVIEW_MAX_SIDE
-    const previewBase = needsDownscale
-      ? (() => {
-          const fitted = fitSize(canvas.width, canvas.height, {
-            width: PREVIEW_MAX_SIDE,
-            height: PREVIEW_MAX_SIDE,
-            keepRatio: true,
-          })
-          return resize(canvas, fitted.width, fitted.height)
-        })()
-      : canvas
+  const loaded = await load(file)
+  if (!loaded) return
+  const { canvas, info } = loaded
+  const needsDownscale =
+    canvas.width > PREVIEW_MAX_SIDE || canvas.height > PREVIEW_MAX_SIDE
+  const previewBase = needsDownscale
+    ? (() => {
+        const fitted = fitSize(canvas.width, canvas.height, {
+          width: PREVIEW_MAX_SIDE,
+          height: PREVIEW_MAX_SIDE,
+          keepRatio: true,
+        })
+        return resize(canvas, fitted.width, fitted.height)
+      })()
+    : canvas
 
-    sourceCanvas.value = canvas
-    previewBaseCanvas.value = previewBase
-    fileInfo.value = info
-    defaultFormat.value = sourceFormatOf(info.type, info.name)
-    Object.assign(adj, DEFAULT_ADJUSTMENTS)
-    activePresetName.value = '原图'
-    usingPixelPreview.value = false
-    showingOriginal.value = false
-    presetThumbs.value = buildPresetThumbnails(previewBase)
+  previewBaseCanvas.value = previewBase
+  defaultFormat.value = sourceFormatOf(info.type, info.name)
+  Object.assign(adj, DEFAULT_ADJUSTMENTS)
+  activePresetName.value = '原图'
+  usingPixelPreview.value = false
+  showingOriginal.value = false
+  presetThumbs.value = buildPresetThumbnails(previewBase)
 
-    await nextTick()
-    drawCanvasTo(previewBase, previewCanvasRef.value)
-    drawCanvasTo(previewBase, originalCanvasRef.value)
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    loading.value = false
-  }
+  await nextTick()
+  drawCanvasTo(previewBase, previewCanvasRef.value)
+  drawCanvasTo(previewBase, originalCanvasRef.value)
 }
 
 function handleRechoose(): void {
   clearDebounce()
-  sourceCanvas.value = null
+  reset()
   previewBaseCanvas.value = null
-  fileInfo.value = null
   presetThumbs.value = []
   showingOriginal.value = false
 }
@@ -246,6 +235,7 @@ watch(
 
 onUnmounted(() => {
   clearDebounce()
+  previewBaseCanvas.value = null
 })
 </script>
 
@@ -270,7 +260,7 @@ onUnmounted(() => {
 
     <template v-if="sourceCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="3" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 3" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -463,9 +453,13 @@ onUnmounted(() => {
   align-items: start;
 }
 
+.workspace-grid > * {
+  min-width: 0;
+}
+
 @media (max-width: 900px) {
   .workspace-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

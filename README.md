@@ -1,5 +1,64 @@
-# Vue 3 + TypeScript + Vite
+# 图片工具箱
 
-This template should help get you started developing with Vue 3 and TypeScript in Vite. The template uses Vue 3 `<script setup>` SFCs, check out the [script setup docs](https://v3.vuejs.org/api/sfc-script-setup.html#sfc-script-setup) to learn more.
+纯浏览器本地运行的在线图片处理工具箱（Vue 3 + TypeScript + Vite + Element Plus）。所有图片编解码与处理均在本地浏览器完成，无需后端服务，图片不会上传到任何服务器。
 
-Learn more about the recommended Project Setup and IDE Support in the [Vue Docs TypeScript Guide](https://vuejs.org/guide/typescript/overview.html#project-setup).
+## 功能列表
+
+### 基础工具
+- **缩放**：按像素或百分比缩放图片，支持宽高比锁定、快捷预设与像素风格保留
+- **裁剪**：自由裁剪、常用比例与证件照预设、精确坐标微调及圆形裁剪
+- **旋转翻转**：左右 90° 快捷旋转、任意角度旋转及水平/垂直翻转
+- **压缩**：支持批量压缩、按画质或目标大小（KB）压缩、PNG 无损优化及 ZIP 打包下载
+- **格式转换**：支持 JPG、PNG、WebP、AVIF 互转（兼容读取 HEIC/TIFF/GIF/SVG 等）
+
+### 编辑工具
+- **加水印**：文字水印（描边/阴影/字体）与图片 Logo 水印，支持九宫格、自由拖动与全图平铺
+- **去水印**：画笔/矩形涂抹选区，基于本地 OpenCV（TELEA / NS）算法修复瑕疵与水印
+- **滤镜调色**：9 种滤镜预设缩略图与亮度、对比度、饱和度、色相、模糊、锐化、暗角等 10 项微调
+- **马赛克打码**：画笔/矩形局部打码，支持像素马赛克与高斯模糊及多步撤销
+- **拼图**：多图（最多 9 张）横向、纵向、网格与模板拼接，支持拖拽排序与圆角背景设置
+
+### 高级工具
+- **Base64 转换**：图片与 Base64 双向互转，支持 Data URL / 纯 Base64 / CSS / HTML / Markdown 格式
+- **批量处理**：多图流水线（缩放 → 旋转 → 滤镜 → 水印 → 输出），支持命名模板与 ZIP 打包
+- **智能抠图**：本地主体识别与透明背景抠图，支持纯色/证件照/自定义背景图与画笔修边
+- **取色器**：像素级放大镜取色、屏幕取色（EyeDropper）及主色调调色板提取
+- **EXIF 信息**：查看拍摄参数与 GPS 位置信息，一键清除隐私元数据并导出
+
+## 本地开发
+
+```bash
+npm install
+npm run dev
+```
+
+## 测试与构建
+
+```bash
+# 类型检查
+npm run typecheck
+
+# 单元测试
+npm test
+
+# 生产构建（输出到 dist/）
+npm run build
+
+# 本地预览构建产物
+npm run preview
+```
+
+## 静态部署
+
+项目使用 Hash 路由并已配置 `base: './'`，`npm run build` 生成的 `dist/` 目录为纯静态文件，可直接部署至任意路径或静态托管服务：
+
+- **Nginx**：将 `dist/` 内容复制到站点目录，配置 `root` 指向该目录即可（无需 SPA fallback 重写）。
+- **对象存储（OSS / COS / S3）**：直接上传 `dist/` 下所有文件并开启静态网站托管，默认首页设为 `index.html`。
+- **GitHub Pages**：将 `dist/` 发布至 `gh-pages` 分支或通过 Pages 静态托管，支持仓库子路径直接访问。
+
+## 使用说明与注意事项
+
+- **隐私与本地处理**：所有图片读取、编辑、压缩与编码均在浏览器本地完成（编解码运行于 Web Worker），不会上传你的图片。
+- **智能抠图模型**：首次使用“智能抠图”时，浏览器会从 IMG.LY CDN 下载模型文件（约 40 MB / 80 MB）并缓存在本地，后续使用无需重复下载；待处理图片本身始终保留在本地。
+- **许可证提示**：本项目依赖 `@imgly/background-removal`（**AGPL-3.0** 许可证）。若需用于闭源商业项目，请替换该抠图模块或向 IMG.LY 购买商业授权。
+- **版权声明**：“去水印”功能仅供处理你拥有版权或已获明确授权的图片，请遵守相关法律法规。

@@ -13,9 +13,11 @@ import CanvasBrush from '@/components/CanvasBrush.vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { encodeCanvas } from '@/core/encode'
-import { getImageInfo, loadImage } from '@/core/load'
+import { loadImage } from '@/core/load'
 import {
   applyTouchUp,
   compositeBackground,
@@ -24,8 +26,7 @@ import {
   type RemoveBgModel,
   type TouchUpMode,
 } from '@/core/removeBg'
-import { fitSize, resize } from '@/core/transform'
-import type { ImageInfo } from '@/core/types'
+import { makeThumbnail } from '@/core/thumbnail'
 import { getToolByPath } from '@/router'
 
 const MAX_TOUCHUP_HISTORY = 10
@@ -37,13 +38,18 @@ const idPhotoSwatches = [
 ]
 
 const tool = getToolByPath('/remove-bg')
+const isMobile = useIsMobile()
 
-const sourceFile = shallowRef<File | null>(null)
-const originalCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const {
+  canvas: originalCanvas,
+  info: fileInfo,
+  file: sourceFile,
+  loading,
+  load,
+  reset,
+} = useImageLoader()
 const fgCanvas = shallowRef<HTMLCanvasElement | null>(null)
 const compositedCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 
 const model = ref<RemoveBgModel>('isnet_quint8')
 const running = ref(false)
@@ -98,33 +104,19 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
-  try {
-    const canvas = await loadImage(file)
-    if (isUnmounted) return
-    const info = getImageInfo(file, canvas)
-    sourceFile.value = file
-    originalCanvas.value = canvas
-    fgCanvas.value = null
-    compositedCanvas.value = null
-    fgHistory.value = []
-    fileInfo.value = info
-    touchUpOpen.value = false
-    brushSize.value = Math.min(
-      160,
-      Math.max(10, Math.round(Math.min(info.width, info.height) * 0.035)),
-    )
-    progressPercent.value = 0
-    progressLabel.value = ''
-  } catch (err) {
-    if (isUnmounted) return
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    if (!isUnmounted) {
-      loading.value = false
-    }
-  }
+  const loaded = await load(file)
+  if (!loaded || isUnmounted) return
+  const { info } = loaded
+  fgCanvas.value = null
+  compositedCanvas.value = null
+  fgHistory.value = []
+  touchUpOpen.value = false
+  brushSize.value = Math.min(
+    160,
+    Math.max(10, Math.round(Math.min(info.width, info.height) * 0.035)),
+  )
+  progressPercent.value = 0
+  progressLabel.value = ''
 }
 
 async function prepareInputBlob(): Promise<Blob> {
@@ -181,16 +173,7 @@ async function handleBgImageChange(uploadFile: UploadFile): Promise<void> {
     if (isUnmounted) return
     bgImageCanvas.value = canvas
     bgImageName.value = raw.name
-    const fitted = fitSize(canvas.width, canvas.height, {
-      width: 96,
-      height: 96,
-      keepRatio: true,
-    })
-    const thumb =
-      canvas.width > 96 || canvas.height > 96
-        ? resize(canvas, fitted.width, fitted.height)
-        : canvas
-    bgImageThumb.value = thumb.toDataURL('image/png')
+    bgImageThumb.value = await makeThumbnail(canvas, 96)
     bgType.value = 'image'
   } catch (err) {
     const msg = err instanceof Error ? err.message : '背景图片加载失败'
@@ -250,12 +233,10 @@ function handleUndoTouchUp(): void {
 
 function handleRechoose(): void {
   if (running.value) return
-  sourceFile.value = null
-  originalCanvas.value = null
+  reset()
   fgCanvas.value = null
   compositedCanvas.value = null
   fgHistory.value = []
-  fileInfo.value = null
   touchUpOpen.value = false
   progressPercent.value = 0
   progressLabel.value = ''
@@ -263,6 +244,10 @@ function handleRechoose(): void {
 
 onUnmounted(() => {
   isUnmounted = true
+  fgCanvas.value = null
+  compositedCanvas.value = null
+  bgImageCanvas.value = null
+  fgHistory.value = []
 })
 </script>
 
@@ -299,7 +284,7 @@ onUnmounted(() => {
 
     <template v-if="originalCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="3" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 3" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -625,5 +610,23 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 600;
   color: var(--el-text-color-primary);
+}
+
+@media (max-width: 768px) {
+  .slider-inline {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .brush-slider {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .touchup-actions {
+    margin-left: 0;
+    width: 100%;
+  }
 }
 </style>

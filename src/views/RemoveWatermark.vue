@@ -6,21 +6,21 @@ import CanvasBrush from '@/components/CanvasBrush.vue'
 import DownloadBar from '@/components/DownloadBar.vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
+import { useImageLoader } from '@/composables/useImageLoader'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { formatBytes } from '@/core/download'
 import { sourceFormatOf } from '@/core/encode'
 import { inpaint, isOpenCvLoaded, loadOpenCv, type InpaintMethod } from '@/core/inpaint'
-import { getImageInfo, loadImage } from '@/core/load'
-import type { ImageInfo, OutputFormat } from '@/core/types'
+import type { OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
 
 const MAX_REPAIR_HISTORY = 10
 
 const tool = getToolByPath('/remove-watermark')
+const isMobile = useIsMobile()
 
-const originalCanvas = shallowRef<HTMLCanvasElement | null>(null)
+const { canvas: originalCanvas, info: fileInfo, loading, load, reset } = useImageLoader()
 const workingCanvas = shallowRef<HTMLCanvasElement | null>(null)
-const fileInfo = ref<ImageInfo | null>(null)
-const loading = ref(false)
 const defaultFormat = ref<OutputFormat>('png')
 
 const brushRef = ref<InstanceType<typeof CanvasBrush> | null>(null)
@@ -125,37 +125,23 @@ async function handleFiles(files: File[]): Promise<void> {
   const file = files[0]
   if (!file) return
 
-  loading.value = true
-  try {
-    const canvas = await loadImage(file)
-    if (isUnmounted) return
-    const info = getImageInfo(file, canvas)
-    originalCanvas.value = canvas
-    workingCanvas.value = canvas
-    fileInfo.value = info
-    defaultFormat.value = sourceFormatOf(info.type, info.name)
-    repairHistory.value = []
-    brushMode.value = 'brush'
-    eraseMode.value = false
-    brushSize.value = Math.min(200, Math.max(12, Math.round(Math.min(info.width, info.height) * 0.04)))
-    hasMask.value = false
-    canUndoStroke.value = false
-  } catch (err) {
-    if (isUnmounted) return
-    const msg = err instanceof Error ? err.message : '图片加载失败'
-    ElMessage.error(msg)
-  } finally {
-    if (!isUnmounted) {
-      loading.value = false
-    }
-  }
+  const loaded = await load(file)
+  if (!loaded || isUnmounted) return
+  const { canvas, info } = loaded
+  workingCanvas.value = canvas
+  defaultFormat.value = sourceFormatOf(info.type, info.name)
+  repairHistory.value = []
+  brushMode.value = 'brush'
+  eraseMode.value = false
+  brushSize.value = Math.min(200, Math.max(12, Math.round(Math.min(info.width, info.height) * 0.04)))
+  hasMask.value = false
+  canUndoStroke.value = false
 }
 
 function handleRechoose(): void {
   if (repairing.value) return
-  originalCanvas.value = null
+  reset()
   workingCanvas.value = null
-  fileInfo.value = null
   repairHistory.value = []
   hasMask.value = false
   canUndoStroke.value = false
@@ -163,6 +149,8 @@ function handleRechoose(): void {
 
 onUnmounted(() => {
   isUnmounted = true
+  workingCanvas.value = null
+  repairHistory.value = []
 })
 </script>
 
@@ -199,7 +187,7 @@ onUnmounted(() => {
 
     <template v-if="workingCanvas && fileInfo && !loading">
       <el-card shadow="never" class="info-card">
-        <el-descriptions :column="3" size="small" border>
+        <el-descriptions :column="isMobile ? 1 : 3" size="small" border>
           <el-descriptions-item label="文件名">
             <span class="file-name">{{ fileInfo.name }}</span>
           </el-descriptions-item>
@@ -417,5 +405,26 @@ onUnmounted(() => {
   font-size: 15px;
   font-weight: 600;
   color: var(--el-text-color-primary);
+}
+
+@media (max-width: 768px) {
+  .slider-inline {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .brush-slider,
+  .radius-slider {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .tool-actions,
+  .repair-actions {
+    margin-left: 0;
+    flex-wrap: wrap;
+    width: 100%;
+  }
 }
 </style>

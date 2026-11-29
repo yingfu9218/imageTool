@@ -204,7 +204,7 @@ function updateLayout(): void {
   const padX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0)
   const padY = (Number.parseFloat(style.paddingTop) || 0) + (Number.parseFloat(style.paddingBottom) || 0)
 
-  const availW = Math.max(120, stage.clientWidth - padX)
+  const availW = Math.max(1, stage.clientWidth - padX)
   const maxStageH = Math.max(200, Math.floor(window.innerHeight * 0.7) - padY)
 
   const scale = Math.min(availW / srcW, maxStageH / srcH, 1)
@@ -482,6 +482,9 @@ onUnmounted(() => {
     resizeObserver = null
   }
   window.removeEventListener('resize', updateLayout)
+  maskCanvas.width = 0
+  maskCanvas.height = 0
+  undoStack = []
 })
 </script>
 
@@ -536,8 +539,15 @@ onUnmounted(() => {
 .canvas-brush-wrapper {
   position: relative;
   flex-shrink: 0;
+  max-width: 100%;
   overflow: hidden;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+}
+
+@media (max-width: 768px) {
+  .canvas-brush-stage {
+    padding: 8px;
+  }
 }
 
 .canvas-brush-wrapper.is-brush-mode {

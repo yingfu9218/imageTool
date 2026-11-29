@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { Download, FolderOpened, Plus, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { computed, markRaw, onUnmounted, ref } from 'vue'
+import { computed, markRaw, onUnmounted, reactive, ref } from 'vue'
 import ImageDropzone from '@/components/ImageDropzone.vue'
 import ImagePreview from '@/components/ImagePreview.vue'
 import { compressToTarget } from '@/core/compress'
 import { downloadBlob, formatBytes, replaceExt } from '@/core/download'
 import { encodeCanvas, extOf, sourceFormatOf } from '@/core/encode'
 import { getImageInfo, loadImage } from '@/core/load'
+import { makeThumbnail } from '@/core/thumbnail'
 import { fitSize, resize } from '@/core/transform'
 import type { ImageInfo, OutputFormat } from '@/core/types'
 import { getToolByPath } from '@/router'
@@ -55,6 +56,7 @@ const addMoreInputRef = ref<HTMLInputElement | null>(null)
 
 let nextItemId = 1
 let activeRunId = 0
+let isUnmounted = false
 
 const isPngMode = computed(() => outputFormat.value === 'png')
 const doneItems = computed(() =>
@@ -70,11 +72,27 @@ function yieldToUi(): Promise<void> {
   })
 }
 
-function revokeAllThumbs(): void {
+function releaseItemCanvases(): void {
   for (const item of items.value) {
-    if (item.thumbUrl) {
-      URL.revokeObjectURL(item.thumbUrl)
+    item.sourceCanvas = null
+    item.compressedCanvas = null
+  }
+}
+
+async function generateThumbnailsFor(newItems: CompressItem[]): Promise<void> {
+  for (const item of newItems) {
+    if (isUnmounted) return
+    if (!items.value.some((existing) => existing.id === item.id)) continue
+    try {
+      const thumb = await makeThumbnail(item.sourceCanvas ?? item.file, 96)
+      if (isUnmounted) return
+      if (items.value.some((existing) => existing.id === item.id)) {
+        item.thumbUrl = thumb
+      }
+    } catch {
+      // Keep placeholder thumbnail; decode error will surface during compression
     }
+    await yieldToUi()
   }
 }
 
@@ -86,24 +104,27 @@ function appendFiles(files: File[]): void {
       outputFormat.value = sourceFormatOf(first.type, first.name)
     }
   }
-  const additions: CompressItem[] = files.map((file) => ({
-    id: nextItemId++,
-    file: markRaw(file),
-    name: file.name,
-    originalSize: file.size,
-    thumbUrl: URL.createObjectURL(file),
-    status: 'pending',
-    errorMsg: '',
-    outputBlob: null,
-    outputSize: null,
-    outputFormat: null,
-    usedQuality: null,
-    reachedTarget: true,
-    info: null,
-    sourceCanvas: null,
-    compressedCanvas: null,
-  }))
+  const additions: CompressItem[] = files.map((file) =>
+    reactive<CompressItem>({
+      id: nextItemId++,
+      file: markRaw(file),
+      name: file.name,
+      originalSize: file.size,
+      thumbUrl: '',
+      status: 'pending',
+      errorMsg: '',
+      outputBlob: null,
+      outputSize: null,
+      outputFormat: null,
+      usedQuality: null,
+      reachedTarget: true,
+      info: null,
+      sourceCanvas: null,
+      compressedCanvas: null,
+    }),
+  )
   items.value.push(...additions)
+  void generateThumbnailsFor(additions)
 }
 
 function handleDropzoneFiles(files: File[]): void {
@@ -125,7 +146,7 @@ function handleAddMoreChange(event: Event): void {
 function handleReset(): void {
   activeRunId++
   compressing.value = false
-  revokeAllThumbs()
+  releaseItemCanvases()
   items.value = []
   selectedId.value = null
 }
@@ -310,8 +331,10 @@ async function handleDownloadAll(): Promise<void> {
 }
 
 onUnmounted(() => {
+  isUnmounted = true
   activeRunId++
-  revokeAllThumbs()
+  releaseItemCanvases()
+  items.value = []
 })
 </script>
 
@@ -437,7 +460,13 @@ onUnmounted(() => {
         >
           <el-table-column label="缩略图" width="76" align="center">
             <template #default="{ row }">
-              <img :src="row.thumbUrl" :alt="row.name" class="thumb-img" />
+              <img
+                v-if="row.thumbUrl"
+                :src="row.thumbUrl"
+                :alt="row.name"
+                class="thumb-img checkerboard-bg"
+              />
+              <div v-else class="thumb-placeholder">…</div>
             </template>
           </el-table-column>
 
@@ -651,6 +680,19 @@ onUnmounted(() => {
   margin: 0 auto;
 }
 
+.thumb-placeholder {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  border: 1px solid var(--el-border-color-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
 .mono-num {
   font-variant-numeric: tabular-nums;
 }
@@ -696,5 +738,22 @@ onUnmounted(() => {
   padding: 28px 0;
   text-align: center;
   color: var(--el-text-color-secondary);
+}
+
+@media (max-width: 768px) {
+  .control-item {
+    flex-wrap: wrap;
+  }
+
+  .quality-control {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .quality-slider {
+    min-width: 120px;
+  }
 }
 </style>

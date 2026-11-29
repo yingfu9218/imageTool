@@ -13,7 +13,7 @@ import {
   type CollageTemplate,
 } from '@/core/collage'
 import { loadImage } from '@/core/load'
-import { fitSize, resize } from '@/core/transform'
+import { makeThumbnail } from '@/core/thumbnail'
 import { getToolByPath } from '@/router'
 
 interface CollageItem {
@@ -81,21 +81,6 @@ const fullLayout = computed<CollageLayout>(() =>
 
 const canRender = computed(() => items.value.length >= 2)
 
-function makeThumbDataUrl(canvas: HTMLCanvasElement): string {
-  const needsScale = canvas.width > THUMB_MAX_SIDE || canvas.height > THUMB_MAX_SIDE
-  if (!needsScale) return canvas.toDataURL('image/png')
-  const fitted = fitSize(canvas.width, canvas.height, {
-    width: THUMB_MAX_SIDE,
-    height: THUMB_MAX_SIDE,
-    keepRatio: true,
-  })
-  const thumb = resize(canvas, fitted.width, fitted.height)
-  const url = thumb.toDataURL('image/png')
-  thumb.width = 0
-  thumb.height = 0
-  return url
-}
-
 async function addFiles(files: File[]): Promise<void> {
   if (files.length === 0) return
   const remaining = MAX_IMAGES - items.value.length
@@ -121,12 +106,18 @@ async function addFiles(files: File[]): Promise<void> {
           canvas.height = 0
           return
         }
+        const thumbDataUrl = await makeThumbnail(canvas, THUMB_MAX_SIDE)
+        if (isUnmounted) {
+          canvas.width = 0
+          canvas.height = 0
+          return
+        }
         items.value.push({
           id: nextId++,
           name: file.name,
           width: canvas.width,
           height: canvas.height,
-          thumbDataUrl: makeThumbDataUrl(canvas),
+          thumbDataUrl,
           canvas: markRaw(canvas),
         })
       } catch (err) {
@@ -290,6 +281,8 @@ onUnmounted(() => {
     item.canvas.width = 0
     item.canvas.height = 0
   }
+  items.value = []
+  previewCanvas.value = null
 })
 </script>
 
@@ -368,6 +361,7 @@ onUnmounted(() => {
               type="danger"
               circle
               :icon="Delete"
+              title="移除图片"
               aria-label="移除图片"
               @click="handleRemove(index)"
             />
@@ -679,5 +673,26 @@ onUnmounted(() => {
 
 .size-tag {
   margin-left: auto;
+}
+
+@media (max-width: 768px) {
+  .control-item {
+    flex-wrap: wrap;
+  }
+
+  .slider-inline {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .inline-slider {
+    flex: 1;
+    width: auto;
+    min-width: 120px;
+  }
+
+  .size-tag {
+    margin-left: 0;
+  }
 }
 </style>

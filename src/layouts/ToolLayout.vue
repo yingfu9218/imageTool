@@ -1,17 +1,17 @@
 <script setup lang="ts">
 import { HomeFilled, Menu, Moon, Sunny } from '@element-plus/icons-vue'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useIsMobile } from '@/composables/useIsMobile'
 import { toolGroups, tools } from '@/router'
 import { toolIconMap } from '@/utils/icons'
 
 const THEME_STORAGE_KEY = 'imagetool-theme'
-const MOBILE_BREAKPOINT = 768
 
 const route = useRoute()
 const router = useRouter()
 
-const isMobile = ref(false)
+const isMobile = useIsMobile()
 const drawerOpen = ref(false)
 const isDark = ref(false)
 
@@ -56,12 +56,11 @@ function handleSelect(index: string): void {
   drawerOpen.value = false
 }
 
-function updateViewport(): void {
-  isMobile.value = window.innerWidth < MOBILE_BREAKPOINT
-  if (!isMobile.value) {
+watch(isMobile, (mobile) => {
+  if (!mobile) {
     drawerOpen.value = false
   }
-}
+})
 
 watch(
   () => route.path,
@@ -73,12 +72,6 @@ watch(
 onMounted(() => {
   isDark.value = readInitialDark()
   applyDarkClass(isDark.value)
-  updateViewport()
-  window.addEventListener('resize', updateViewport)
-})
-
-onUnmounted(() => {
-  window.removeEventListener('resize', updateViewport)
 })
 </script>
 
@@ -91,6 +84,7 @@ onUnmounted(() => {
           class="menu-trigger"
           text
           circle
+          title="打开导航菜单"
           aria-label="打开导航菜单"
           @click="drawerOpen = true"
         >
@@ -265,11 +259,12 @@ onUnmounted(() => {
 .layout-main {
   flex: 1;
   min-width: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 24px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 768px) {
   .layout-header {
     padding: 0 12px;
   }
@@ -280,7 +275,13 @@ onUnmounted(() => {
   }
 
   .layout-main {
-    padding: 16px;
+    padding: 14px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .privacy-badge {
+    display: none;
   }
 }
 </style>
