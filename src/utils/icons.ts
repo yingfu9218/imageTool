@@ -1,0 +1,36 @@
+import {
+  Brush,
+  Crop,
+  DocumentCopy,
+  Files,
+  FullScreen,
+  Grid,
+  InfoFilled,
+  MagicStick,
+  Operation,
+  Picture,
+  RefreshRight,
+  Scissor,
+  Stamp,
+  Switch,
+  TakeawayBox,
+} from '@element-plus/icons-vue'
+import type { Component } from 'vue'
+
+export const toolIconMap: Record<string, Component> = {
+  FullScreen,
+  Crop,
+  RefreshRight,
+  TakeawayBox,
+  Switch,
+  Stamp,
+  MagicStick,
+  Operation,
+  Grid,
+  Picture,
+  DocumentCopy,
+  Files,
+  Scissor,
+  Brush,
+  InfoFilled,
+}
